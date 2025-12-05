@@ -1,0 +1,372 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               Int          @id @default(autoincrement())
+  name             String
+  email            String       @unique
+  password         String?
+  role             Role         @default(USER)
+  provider         String?
+  providerId       String?
+  isEmailVerified  Boolean      @default(false)
+  resetToken       String?
+  resetTokenExpiry DateTime?
+  profilePicture String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  needsEmailUpdate Boolean @default(false)
+  
+  // Relaciones
+  tournaments      Tournament[]
+  teams            Team[]
+  players          Player[]
+  followers        UserFollow[] @relation("UserFollowers")
+  following        UserFollow[] @relation("UserFollowing")
+  likes            Like[]
+  comments         Comment[]
+  tournamentFollows TournamentFollow[]
+  teamFollows      TeamFollow[]
+  news             News[]
+}
+
+model UserFollow {
+  id          Int      @id @default(autoincrement())
+  followerId  Int
+  followingId Int
+  createdAt   DateTime @default(now())
+  
+  follower    User     @relation("UserFollowers", fields: [followerId], references: [id])
+  following   User     @relation("UserFollowing", fields: [followingId], references: [id])
+  
+  @@unique([followerId, followingId])
+}
+
+model Tournament {
+  id           Int             @id @default(autoincrement())
+  name         String
+  description  String?
+  type         TournamentType  // SINGLE_CATEGORY, MULTI_CATEGORY
+  sportType    SportType?      // Solo para una categoría
+  phaseType    PhaseType?      // Solo para una categoría
+  maxSports    Int?            // Solo para múltiples categorías (2-3)
+  startDate    DateTime?
+  endDate      DateTime?
+  location     String?
+  isPublic     Boolean         @default(true)
+  status       TournamentStatus @default(PLANNING)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  userId       Int
+  user         User            @relation(fields: [userId], references: [id])
+  
+  // Relaciones
+  categories   Category[]
+  news         News[]
+  followers    TournamentFollow[]
+  likes        Like[]
+  comments     Comment[]
+  matches      Match[]
+}
+
+model TournamentFollow {
+  id           Int        @id @default(autoincrement())
+  userId       Int
+  tournamentId Int
+  createdAt    DateTime   @default(now())
+  
+  user        User       @relation(fields: [userId], references: [id])
+  tournament  Tournament @relation(fields: [tournamentId], references: [id])
+  
+  @@unique([userId, tournamentId])
+}
+
+model Category {
+  id           Int        @id @default(autoincrement())
+  name         String
+  description  String?
+  sportType    SportType
+  tournamentId Int
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  
+  // Relaciones
+  phases       Phase[]
+  teams        TeamCategory[]
+  standings    Standing[]
+}
+
+model Phase {
+  id          Int      @id @default(autoincrement())
+  name        String   // "Fase de Grupos", "Cuartos de Final", etc.
+  phaseType   PhaseType
+  order       Int      // Orden de la fase (1, 2, 3...)
+  categoryId  Int
+  category    Category @relation(fields: [categoryId], references: [id])
+  
+  // Relaciones
+  groups      Group[]
+  matches     Match[]
+}
+
+model Group {
+  id       Int    @id @default(autoincrement())
+  name     String // "Grupo A", "Grupo B", etc.
+  phaseId  Int
+  phase    Phase  @relation(fields: [phaseId], references: [id])
+  
+  // Relaciones
+  standings GroupStanding[]
+  matches   Match[]
+}
+
+model Team {
+  id          Int            @id @default(autoincrement())
+  name        String
+  shortName   String?
+  logo        String?
+  description String?
+  foundedYear Int?
+  city        String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  userId      Int
+  user        User           @relation(fields: [userId], references: [id])
+  
+  // Relaciones
+  awayMatches Match[]        @relation("AwayMatches")
+  homeMatches Match[]        @relation("HomeMatches")
+  players     PlayerTeam[]
+  categories  TeamCategory[]
+  followers   TeamFollow[]
+  likes       Like[]
+  comments    Comment[]
+  standings   Standing[]
+  groupStandings GroupStanding[]
+}
+
+model TeamCategory {
+  id         Int      @id @default(autoincrement())
+  teamId     Int
+  categoryId Int
+  joinedAt   DateTime @default(now())
+  
+  team     Team     @relation(fields: [teamId], references: [id])
+  category Category @relation(fields: [categoryId], references: [id])
+  
+  @@unique([teamId, categoryId])
+  @@map("team_categories")
+}
+
+model TeamFollow {
+  id      Int      @id @default(autoincrement())
+  userId  Int
+  teamId  Int
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id])
+  team Team @relation(fields: [teamId], references: [id])
+  
+  @@unique([userId, teamId])
+  @@map("team_follows")
+}
+
+model Player {
+  id        Int          @id @default(autoincrement())
+  firstName String
+  lastName  String
+  number    Int?
+  position  String?
+  birthDate DateTime?
+  height    Int?         // en cm
+  weight    Int?         // en kg
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  userId    Int
+  user      User         @relation(fields: [userId], references: [id])
+  
+  // Relación existente
+  teams     PlayerTeam[]
+  
+  @@map("players")
+}
+
+model PlayerTeam {
+  id       Int       @id @default(autoincrement())
+  playerId Int
+  teamId   Int
+  from     DateTime? @default(now())
+  to       DateTime?
+  
+  player Player @relation(fields: [playerId], references: [id])
+  team   Team   @relation(fields: [teamId], references: [id])
+  
+  @@unique([playerId, teamId])
+  @@map("player_teams")
+}
+
+model Match {
+  id           Int         @id @default(autoincrement())
+  phaseId      Int
+  groupId      Int?
+  date         DateTime
+  venue        String?
+  status       MatchStatus @default(SCHEDULED)
+  homeTeamId   Int
+  awayTeamId   Int
+  homeScore    Int?
+  awayScore    Int?
+  round        Int?        // Jornada o ronda
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  
+  // Relaciones
+  phase      Phase        @relation(fields: [phaseId], references: [id])
+  group      Group?       @relation(fields: [groupId], references: [id])
+  awayTeam   Team         @relation("AwayMatches", fields: [awayTeamId], references: [id])
+  homeTeam   Team         @relation("HomeMatches", fields: [homeTeamId], references: [id])
+  tournament Tournament   @relation(fields: [tournamentId], references: [id])
+  tournamentId Int
+  
+  @@map("matches")
+}
+
+model Standing {
+  id          Int    @id @default(autoincrement())
+  categoryId  Int
+  teamId      Int
+  position    Int
+  played      Int    @default(0)
+  wins        Int    @default(0)
+  draws       Int    @default(0)
+  losses      Int    @default(0)
+  goalsFor    Int    @default(0)
+  goalsAgainst Int   @default(0)
+  points      Int    @default(0)
+  
+  category Category @relation(fields: [categoryId], references: [id])
+  team     Team     @relation(fields: [teamId], references: [id])
+  
+  @@unique([categoryId, teamId])
+  @@map("standings")
+}
+
+model GroupStanding {
+  id          Int    @id @default(autoincrement())
+  groupId     Int
+  teamId      Int
+  position    Int
+  played      Int    @default(0)
+  wins        Int    @default(0)
+  draws       Int    @default(0)
+  losses      Int    @default(0)
+  goalsFor    Int    @default(0)
+  goalsAgainst Int   @default(0)
+  points      Int    @default(0)
+  
+  group Group @relation(fields: [groupId], references: [id])
+  team  Team  @relation(fields: [teamId], references: [id])
+  
+  @@unique([groupId, teamId])
+  @@map("group_standings")
+}
+
+model News {
+  id           Int      @id @default(autoincrement())
+  title        String
+  content      String
+  image        String?
+  tournamentId Int
+  userId       Int
+  isPublic     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+  likes      Like[]
+  comments   Comment[]
+  
+  @@map("news")
+}
+
+model Like {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tournamentId Int?
+  teamId    Int?
+  newsId    Int?
+  createdAt DateTime  @default(now())
+  
+  user       User       @relation(fields: [userId], references: [id])
+  tournament Tournament? @relation(fields: [tournamentId], references: [id])
+  team       Team?       @relation(fields: [teamId], references: [id])
+  news       News?       @relation(fields: [newsId], references: [id])
+  
+  @@unique([userId, tournamentId, teamId, newsId])
+  @@map("likes")
+}
+
+model Comment {
+  id           Int      @id @default(autoincrement())
+  content      String
+  userId       Int
+  tournamentId Int?
+  teamId       Int?
+  newsId       Int?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  user       User       @relation(fields: [userId], references: [id])
+  tournament Tournament? @relation(fields: [tournamentId], references: [id])
+  team       Team?       @relation(fields: [teamId], references: [id])
+  news       News?       @relation(fields: [newsId], references: [id])
+  
+  @@map("comments")
+}
+
+// ENUMS
+enum Role {
+  USER
+  ADMIN
+}
+
+enum TournamentType {
+  SINGLE_CATEGORY
+  MULTI_CATEGORY  
+}
+
+enum SportType {
+  FOOTBALL
+  BASKETBALL
+  VOLLEYBALL
+  TENNIS
+  HANDBALL
+  ATHLETICS
+  SWIMMING
+}
+
+enum PhaseType {
+  LEAGUE       // Todos contra todos
+  KNOCKOUT     // Eliminatoria
+  MIXED        // Grupos + Playoffs
+}
+
+enum MatchStatus {
+  SCHEDULED
+  PLAYED
+  CANCELED
+  POSTPONED
+}
+
+enum TournamentStatus {
+  PLANNING
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
